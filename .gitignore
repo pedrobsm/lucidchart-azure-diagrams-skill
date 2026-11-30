@@ -1,0 +1,25 @@
+# Scratch renders, generated Lucid JSON and reports
+.tmp/
+*.lucid.json
+*.report.json
+*.draft.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Terraform (the example is never applied)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+.terraform.lock.hcl
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

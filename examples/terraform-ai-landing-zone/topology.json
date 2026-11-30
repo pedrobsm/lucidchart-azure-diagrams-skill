@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "title": "AI Landing Zone - Private RAG on Azure AI Foundry",
+  "metadata": {
+    "subtitle": "Generated from Terraform (examples/terraform-ai-landing-zone) via tf_inventory.py draft + review",
+    "version": "v1.0",
+    "source": "8 .tf files, 34 resources"
+  },
+  "settings": { "uniform_node_height": true },
+  "arrange": "tiers",
+  "children": [
+    {
+      "id": "clients", "kind": "external", "label": "Corporate network", "tier": 0, "align_with": "ca_api",
+      "children": [
+        { "id": "users", "service": "users", "label": "Internal users", "details": "via hub peering", "assumed": true }
+      ]
+    },
+    {
+      "id": "rg", "kind": "resource_group", "label": "rg-ragchat-prod", "details": "Sweden Central", "tier": 1,
+      "source": "azurerm_resource_group.ai",
+      "arrange": "tiers",
+      "children": [
+        {
+          "id": "vnet", "kind": "vnet", "label": "vnet-ragchat-prod", "cidr": "10.20.0.0/16", "tier": 0, "stretch": false,
+          "source": "azurerm_virtual_network.ai",
+          "children": [
+            {
+              "id": "snet_aca", "kind": "subnet", "label": "snet-aca", "cidr": "10.20.0.0/23", "nsg": true,
+              "details": "delegated: Microsoft.App", "source": "azurerm_subnet.aca",
+              "children": [
+                {
+                  "id": "cae", "kind": "group", "label": "cae-ragchat-prod (internal LB)",
+                  "children": [
+                    { "id": "ca_api", "service": "container_app", "label": "ca-ragchat-prod-api",
+                      "sku": "2-10 replicas", "details": "UAMI id-ragchat-prod-api",
+                      "source": "azurerm_container_app.api" }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "snet_pe", "kind": "subnet", "label": "snet-private-endpoints", "cidr": "10.20.2.0/24", "nsg": true,
+              "arrange": "column", "source": "azurerm_subnet.pe",
+              "children": [
+                { "id": "pe_ais", "service": "private_endpoint", "label": "pe-ais", "details": "account" },
+                { "id": "pe_srch", "service": "private_endpoint", "label": "pe-srch", "details": "searchService" },
+                { "id": "pe_aih", "service": "private_endpoint", "label": "pe-aih", "details": "amlworkspace" },
+                { "id": "pe_kv", "service": "private_endpoint", "label": "pe-kv", "details": "vault" },
+                { "id": "pe_blob", "service": "private_endpoint", "label": "pe-blob", "details": "blob" },
+                { "id": "pe_acr", "service": "private_endpoint", "label": "pe-acr", "details": "registry" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "paas", "kind": "group", "label": "Private PaaS (public access disabled)", "tier": 1,
+          "arrange": "column", "offset_top": 60,
+          "children": [
+            { "id": "ais", "service": "ai_services", "label": "ais-ragchat-prod", "sku": "AI Services S0",
+              "details": "gpt-4o, text-embedding-3-large", "source": "azurerm_ai_services.ai" },
+            { "id": "srch", "service": "ai_search", "label": "srch-ragchat-prod", "sku": "Standard x2 replicas",
+              "details": "semantic ranker", "source": "azurerm_search_service.ai" },
+            { "id": "aih", "service": "ai_foundry", "label": "aih-ragchat-prod", "sku": "AI Foundry hub",
+              "details": "managed VNet: approved outbound", "source": "azurerm_ai_foundry.hub" },
+            { "id": "kv", "service": "key_vault", "label": "kv-ragchat-prod", "sku": "Premium, RBAC",
+              "source": "azurerm_key_vault.ai" },
+            { "id": "st", "service": "storage_account", "label": "stragchatprod", "sku": "Standard ZRS",
+              "details": "documents for indexing", "source": "azurerm_storage_account.ai" },
+            { "id": "acr", "service": "container_registry", "label": "crragchatprod", "sku": "Premium",
+              "source": "azurerm_container_registry.ai" }
+          ]
+        },
+        {
+          "id": "ops", "kind": "group", "label": "Identity, DNS and operations", "tier": 2,
+          "arrange": "column", "offset_top": 60,
+          "children": [
+            { "id": "aip", "service": "ai_foundry_project", "label": "aip-ragchat-prod", "sku": "Foundry project",
+              "source": "azurerm_ai_foundry_project.rag" },
+            { "id": "uami", "service": "managed_identity", "label": "id-ragchat-prod-api",
+              "details": ["OpenAI User, Search Reader,", "KV Secrets User"], "source": "azurerm_user_assigned_identity.app" },
+            { "id": "pdns", "service": "private_dns_zone", "label": "Private DNS Zones", "details": "7 privatelink zones" },
+            { "id": "law", "service": "log_analytics", "label": "log-ragchat-prod", "sku": "PerGB2018, 90 days",
+              "source": "azurerm_log_analytics_workspace.ai" },
+            { "id": "appi", "service": "app_insights", "label": "appi-ragchat-prod", "details": "workspace-based",
+              "source": "azurerm_application_insights.ai" }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "users", "to": "ca_api", "type": "data_flow", "label": "RAG chat", "protocol": "HTTPS", "port": "443" },
+    { "from": "ca_api", "to": "pe_ais", "type": "data_flow", "label": "chat + embeddings", "protocol": "HTTPS", "port": "443" },
+    { "from": "ca_api", "to": "pe_srch", "type": "data_flow", "label": "hybrid query", "protocol": "HTTPS", "port": "443" },
+    { "from": "ca_api", "to": "pe_kv", "type": "data_flow", "label": "secrets", "protocol": "HTTPS", "port": "443" },
+    { "from": "ca_api", "to": "pe_acr", "type": "data_flow", "label": "image pull", "protocol": "HTTPS", "port": "443" },
+    { "from": "pe_ais", "to": "ais", "type": "private_link" },
+    { "from": "pe_srch", "to": "srch", "type": "private_link" },
+    { "from": "pe_aih", "to": "aih", "type": "private_link" },
+    { "from": "pe_kv", "to": "kv", "type": "private_link" },
+    { "from": "pe_blob", "to": "st", "type": "private_link" },
+    { "from": "pe_acr", "to": "acr", "type": "private_link" },
+    { "from": "aip", "to": "aih", "type": "control_plane", "label": "project of hub" }
+  ]
+}

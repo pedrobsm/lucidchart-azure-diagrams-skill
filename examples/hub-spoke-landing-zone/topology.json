@@ -1,0 +1,112 @@
+{
+  "schema_version": "1.0",
+  "title": "Azure Landing Zone - Hub-and-Spoke",
+  "metadata": {
+    "subtitle": "Connectivity, Management/Identity and Workload subscriptions",
+    "version": "v1.0",
+    "source": "Test case 1 (natural language)"
+  },
+  "settings": { "uniform_node_height": true },
+  "arrange": "tiers",
+  "children": [
+    {
+      "id": "onprem", "kind": "external", "label": "On-premises", "tier": 0, "align_with": "vpngw",
+      "arrange": "column",
+      "children": [
+        { "id": "onprem_net", "service": "on_premises", "label": "Corporate network", "details": "192.168.0.0/16" }
+      ]
+    },
+    {
+      "id": "tenant", "kind": "tenant", "label": "Contoso tenant", "tier": 1,
+      "children": [
+        {
+          "id": "mg_platform", "kind": "management_group", "label": "Platform", "arrange": "column",
+          "children": [
+            {
+              "id": "sub_conn", "kind": "subscription", "label": "Connectivity subscription",
+              "children": [
+                {
+                  "id": "rg_hub", "kind": "resource_group", "label": "rg-connectivity-hub", "details": "West Europe",
+                  "children": [
+                    {
+                      "id": "vnet_hub", "kind": "vnet", "label": "vnet-hub", "cidr": "10.0.0.0/16",
+                      "children": [
+                        { "id": "snet_gw", "kind": "subnet", "label": "GatewaySubnet", "cidr": "10.0.2.0/27",
+                          "children": [ { "id": "vpngw", "service": "vpn_gateway", "label": "VPN Gateway", "sku": "VpnGw2AZ" } ] },
+                        { "id": "snet_fw", "kind": "subnet", "label": "AzureFirewallSubnet", "cidr": "10.0.1.0/26",
+                          "children": [ { "id": "afw", "service": "azure_firewall", "label": "Azure Firewall", "sku": "Premium", "details": "10.0.1.4" } ] },
+                        { "id": "snet_bas", "kind": "subnet", "label": "AzureBastionSubnet", "cidr": "10.0.3.0/26",
+                          "children": [ { "id": "bastion", "service": "bastion", "label": "Azure Bastion", "sku": "Standard" } ] }
+                      ]
+                    },
+                    { "id": "pdns", "service": "private_dns_zone", "label": "Private DNS Zones",
+                      "details": ["sql + blob privatelink zones", "linked to hub and spoke VNets"] }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sub_mgmt", "kind": "subscription", "label": "Management / Identity subscription",
+              "children": [
+                { "id": "entra", "service": "entra_id", "label": "Microsoft Entra ID", "details": "Tenant identity" },
+                {
+                  "id": "rg_mgmt", "kind": "resource_group", "label": "rg-management", "details": "West Europe",
+                  "children": [
+                    { "id": "law", "service": "log_analytics", "label": "Log Analytics", "sku": "PerGB2018", "details": "90-day retention" },
+                    { "id": "kv_platform", "service": "key_vault", "label": "Key Vault", "sku": "Premium (HSM)" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "mg_lz", "kind": "management_group", "label": "Landing Zones",
+          "children": [
+            {
+              "id": "sub_wl", "kind": "subscription", "label": "Workload subscription",
+              "children": [
+                {
+                  "id": "rg_app", "kind": "resource_group", "label": "rg-workload-app", "details": "West Europe",
+                  "children": [
+                    {
+                      "id": "vnet_spoke", "kind": "vnet", "label": "vnet-spoke-app", "cidr": "10.1.0.0/16",
+                      "children": [
+                        { "id": "snet_app", "kind": "subnet", "label": "snet-appservice", "cidr": "10.1.1.0/24", "nsg": true,
+                          "children": [ { "id": "app", "service": "app_service", "label": "App Service", "sku": "P1v3 Linux", "details": "VNet integration" } ] },
+                        { "id": "snet_pe", "kind": "subnet", "label": "PrivateEndpointSubnet", "cidr": "10.1.2.0/24", "nsg": true,
+                          "arrange": "column",
+                          "children": [
+                            { "id": "pe_sql", "service": "private_endpoint", "label": "pe-sql" },
+                            { "id": "pe_blob", "service": "private_endpoint", "label": "pe-blob" }
+                          ] }
+                      ]
+                    },
+                    {
+                      "id": "paas", "kind": "group", "label": "PaaS (public access off)", "arrange": "column", "offset_top": 60,
+                      "children": [
+                        { "id": "sql", "service": "sql_database", "label": "Azure SQL Database", "sku": "GP Gen5 2 vCore" },
+                        { "id": "st", "service": "storage_account", "label": "Storage Account", "sku": "StorageV2 ZRS" }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [
+    { "from": "onprem_net", "to": "vpngw", "type": "data_flow", "label": "S2S IPsec VPN", "protocol": "UDP", "port": "500/4500" },
+    { "from": "vpngw", "to": "afw", "type": "data_flow", "label": "Inspected", "protocol": "TCP", "port": "any" },
+    { "from": "vnet_hub", "to": "vnet_spoke", "type": "peering", "label": "Hub-spoke peering" },
+    { "from": "snet_app", "to": "afw", "type": "route", "label": "UDR 0.0.0.0/0", "protocol": "next hop 10.0.1.4" },
+    { "from": "app", "to": "pe_sql", "type": "data_flow", "protocol": "TDS", "port": "1433" },
+    { "from": "app", "to": "pe_blob", "type": "data_flow", "protocol": "HTTPS", "port": "443" },
+    { "from": "pe_sql", "to": "sql", "type": "private_link", "label": "Private Link" },
+    { "from": "pe_blob", "to": "st", "type": "private_link", "label": "Private Link (blob)" },
+    { "from": "afw", "to": "law", "type": "control_plane", "label": "Diagnostic settings" }
+  ]
+}
