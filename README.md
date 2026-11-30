@@ -73,14 +73,14 @@ The repository root *is* the skill folder (`SKILL.md` + `scripts/` + `references
 
 **Claude Code** (personal, for all projects):
 ```bash
-git clone https://github.com/<you>/lucidchart-azure-diagrams ~/.claude/skills/lucidchart-azure-diagrams
+git clone https://github.com/pedrobsm/lucidchart-azure-diagrams-skill ~/.claude/skills/lucidchart-azure-diagrams
 ```
 For a single project, use `.claude/skills/lucidchart-azure-diagrams/` instead. Claude Code discovers the skill
 automatically from its `description`. You can also invoke it explicitly ("use the lucidchart-azure-diagrams skill").
 
 **GitHub Copilot** (agent mode, Agent Skills):
 ```bash
-git clone https://github.com/<you>/lucidchart-azure-diagrams .github/skills/lucidchart-azure-diagrams
+git clone https://github.com/pedrobsm/lucidchart-azure-diagrams-skill .github/skills/lucidchart-azure-diagrams
 ```
 For personal installs, use your Copilot skills directory if your Copilot version supports one (for example `~/.copilot/skills/`).
 
