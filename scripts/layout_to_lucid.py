@@ -32,7 +32,7 @@ from azure_catalog import (  # noqa: E402
     SUBNET_NSG_CLS, resolve_service,
 )
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 ACCENT_PAD = 14  # px between an accent frame and its icon/label
 
 # --------------------------------------------------------------------------
@@ -58,7 +58,7 @@ DEFAULTS = {
     "margin": 40,
     "title_height": 70,
     "legend": True,
-    "legend_width": 300,
+    "legend_width": 340,
     "stretch": True,          # equalise sibling container sizes in rows/columns
     "uniform_node_height": False,  # give every node the tallest label block (aligns rows across containers)
 }
@@ -456,6 +456,8 @@ class Layout:
         if raw.get("details"):
             parts.append(str(raw["details"]))
         label = raw.get("label") or it.id
+        if raw.get("assumed"):
+            label += " (?)"
         return label, "  ·  ".join(parts)
 
     def header_min_width(self, it):
@@ -484,6 +486,8 @@ class Layout:
         mode = raw.get("arrange")
         if mode is None and any("tier" in k.raw for k in kids):
             mode = "tiers"
+        if mode == "tiers" and not any("tier" in k.raw for k in kids):
+            mode = "row"  # tiers requested but none assigned: one column per child, in order
         if mode == "tiers":
             order = raw.get("tiers")
             keys = []
@@ -657,6 +661,12 @@ class Layout:
             my = mine.attach_box()[1] + mine.attach_box()[3] / 2.0
             dy = max(top - r.ay, ty - my)
             self.shift(r, dy)
+            clash = [o.id for o in self.roots if o is not r and
+                     _gap(r.footprint(), o.footprint())[0] < 0 and _gap(r.footprint(), o.footprint())[1] < 0]
+            if clash:  # aligning would stack this block on a sibling: undo and say so
+                self.shift(r, -dy)
+                self.notes.append("align_with on %s ignored: it would overlap %s (give the blocks different tiers)" % (
+                    r.id, ", ".join(clash)))
 
     def first_node(self, it):
         for ch in it.children:
@@ -1152,27 +1162,45 @@ def node_shapes(it, S):
 
 
 def legend_shapes(layout, plans, x, y):
+    """Legend built from labelled line samples.
+
+    Every row is a positioned line whose label sits on it ("--- Subscription ---").
+    Lucid's preflight does not run shape-clearance on lines, so the legend adds no
+    warnings to the create response (the old swatch+text layout added ~40 and pushed
+    real findings out of the truncated report). Rows are 46 px apart so labels keep
+    the 20 px label-to-label clearance Lucid checks."""
     S = layout.S
     used_edges = []
     for p in plans:
         if p["e"]["type"] not in used_edges:
             used_edges.append(p["e"]["type"])
-    used_kinds = []
-    used_acc = []
-    assumed = False
+    used_kinds, used_acc, assumed = [], [], False
     for it in layout.items.values():
         if it.is_container and it.kind not in used_kinds:
             used_kinds.append(it.kind)
         if it.accent and it.accent not in used_acc:
             used_acc.append(it.accent)
         assumed = assumed or bool(it.raw.get("assumed"))
-    order = list(CONTAINERS)
-    used_kinds.sort(key=order.index)
-    rows = len(used_edges) + len(used_kinds) + len(used_acc) + (1 if assumed else 0)
-    if rows == 0:
+    used_kinds.sort(key=list(CONTAINERS).index)
+    names = {"tenant": "Tenant", "management_group": "Management group", "subscription": "Subscription",
+             "region": "Region", "resource_group": "Resource group", "vnet": "Virtual network (CIDR)",
+             "subnet": "Subnet (CIDR)", "group": "Logical zone", "external": "External / on-premises"}
+    rows = []  # (label, color, width, style, start, end)
+    for t in used_edges:
+        st = EDGES[t]
+        rows.append((st["legend"], st["color"], st["width"], st["style"], st["start"], st["end"]))
+    for k in used_kinds:
+        sp = CONTAINERS[k]
+        rows.append((names.get(k, k) + " border", sp["stroke"], sp["width"], sp["style"], "none", "none"))
+    for a in used_acc:
+        ac = ACCENTS[a]
+        rows.append((ac["label"], ac["stroke"], 3, "solid", "none", "none"))
+    if assumed:
+        rows.append(("(?) = assumption, unconfirmed", "#FFFFFF00", 1, "solid", "none", "none"))
+    if not rows:
         return [], [], (0, 0)
-    W, ROW = S["legend_width"], 34
-    H = 56 + rows * ROW + 20
+    W, ROW, TOP = S["legend_width"], 46, 64
+    H = TOP + len(rows) * ROW
     shapes = [{"id": "legend__frame", "type": "rectangleContainer",
                "boundingBox": {"x": round(x), "y": round(y), "w": W, "h": H},
                "style": {"stroke": {"color": "#C8C6C4", "width": 1, "style": "solid"},
@@ -1181,40 +1209,14 @@ def legend_shapes(layout, plans, x, y):
                "boundingBox": {"x": round(x) + 16, "y": round(y) + 12, "w": W - 32, "h": 30},
                "text": '<p style="font-size:14px;text-align:left"><b>Legend</b></p>'}]
     lines = []
-    cy = y + 56
-    def label(i, txt):
-        shapes.append({"id": "legend__t%d" % i, "type": "text",
-                       "boundingBox": {"x": round(x) + 100, "y": round(cy) + 2, "w": W - 116, "h": 26},
-                       "text": '<p style="font-size:11px;text-align:left">%s</p>' % esc(txt)})
-    i = 0
-    for t in used_edges:
-        st = EDGES[t]
+    for i, (txt, color, width, style, start, end) in enumerate(rows):
+        ly = round(y + TOP + i * ROW + ROW / 2 - 8)
         lines.append({"id": "legend__l%d" % i, "lineType": "straight",
-                      "endpoint1": {"type": "positionEndpoint", "style": "arrow" if st["start"] == "arrow" else "none",
-                                    "position": {"x": round(x) + 20, "y": round(cy) + 15}},
-                      "endpoint2": {"type": "positionEndpoint", "style": st["end"],
-                                    "position": {"x": round(x) + 84, "y": round(cy) + 15}},
-                      "stroke": {"color": st["color"], "width": st["width"], "style": st["style"]}})
-        label(i, st["legend"]); i += 1; cy += ROW
-    names = {"tenant": "Tenant", "management_group": "Management group", "subscription": "Subscription",
-             "region": "Region", "resource_group": "Resource group", "vnet": "Virtual network (CIDR)",
-             "subnet": "Subnet (CIDR)", "group": "Logical zone", "external": "External / on-premises"}
-    for k in used_kinds:
-        sp = CONTAINERS[k]
-        shapes.append({"id": "legend__k%d" % i, "type": "rectangle",
-                       "boundingBox": {"x": round(x) + 24, "y": round(cy) + 4, "w": 56, "h": 22},
-                       "style": {"stroke": {"color": sp["stroke"], "width": sp["width"], "style": sp["style"]},
-                                 "fill": {"type": "color", "color": sp["fill"]}}})
-        label(i, names.get(k, k)); i += 1; cy += ROW
-    for a in used_acc:
-        ac = ACCENTS[a]
-        shapes.append({"id": "legend__a%d" % i, "type": "rectangle",
-                       "boundingBox": {"x": round(x) + 24, "y": round(cy) + 4, "w": 56, "h": 22},
-                       "style": {"stroke": {"color": ac["stroke"], "width": 1.5, "style": "solid"},
-                                 "fill": {"type": "color", "color": ac["fill"]}}})
-        label(i, ac["label"]); i += 1; cy += ROW
-    if assumed:
-        label(i, "(?) = assumption, not confirmed by source"); i += 1; cy += ROW
+                      "endpoint1": {"type": "positionEndpoint", "style": start, "position": {"x": round(x) + 20, "y": ly}},
+                      "endpoint2": {"type": "positionEndpoint", "style": end, "position": {"x": round(x) + W - 20, "y": ly}},
+                      "stroke": {"color": color, "width": width, "style": style},
+                      "text": [{"text": '<p style="font-size:11px;text-align:center">%s</p>' % esc(txt),
+                                "position": 0.5, "side": "middle"}]})
     return shapes, lines, (W, H)
 
 
@@ -1320,6 +1322,10 @@ def lint(layout, plans, legend_box):
                 continue
             if any(_path_hits_box(p["path"], b, inset=-2) for b in n.body_boxes()):
                 warnings.append("edge %s passes through node %s (add from_side/to_side or reorder)" % (p["e"]["id"], n.id))
+        for c in layout.items.values():
+            if c.is_container and _path_hits_box(p["path"], header_band(layout, c), inset=0):
+                warnings.append("edge %s crosses the title of %s (move an endpoint, set from_side/to_side, or fold it into node details)" % (
+                    p["e"]["id"], c.id))
         if p.get("label_cost", 0) >= 600:
             warnings.append("edge %s label could not find a clear spot (shorten it or set label_position)" % p["e"]["id"])
     # 6a. connector segments hugging a container border
@@ -1435,6 +1441,7 @@ def build(topo, max_passes=4):
                 pad[side] = pad.get(side, 0) + 32
             adjustments.append("%s.%s" % (cid, side))
     lerr, lwarn = lint(layout, plans, legend_box)
+    lwarn = list(layout.notes) + lwarn
     if adjustments:
         lwarn = ["auto-padding to keep connectors off borders: %s" % ", ".join(adjustments)] + lwarn
     stats = {"nodes": sum(1 for i in items.values() if not i.is_container),
@@ -1445,6 +1452,23 @@ def build(topo, max_passes=4):
                         round(layout.content_box[3] + layout.content_box[1])],
              "layout_passes": attempt + 1}
     return doc, errors, warnings, lerr, lwarn, stats
+
+
+def find_services(term):
+    """Cheap catalog lookup so agents don't have to read the whole catalog file."""
+    from azure_catalog import ALIASES
+    t = _norm(term)
+    hits = []
+    for key, e in SERVICES.items():
+        aliases = [a for a, v in ALIASES.items() if v == key]
+        hay = " ".join([key, _norm(e["label"])] + aliases)
+        if t in hay:
+            hits.append("%-28s %-32s aliases: %s" % (key, e["label"], ", ".join(aliases) or "-"))
+    if not hits:
+        close = difflib.get_close_matches(t, list(SERVICES) + list(ALIASES), n=5, cutoff=0.4)
+        return ("no match for %r; closest: %s\nNot in the catalog? Use \"lucid_class\" with an id from "
+                "lucid://shape-libraries/azure-2024/<category>." % (term, ", ".join(close) or "none"))
+    return "\n".join(sorted(hits))
 
 
 def catalog_markdown():
@@ -1478,10 +1502,14 @@ def main(argv=None):
     ap.add_argument("--report", help="write a JSON report (warnings, lint, stats)")
     ap.add_argument("--strict", action="store_true", help="treat warnings as errors")
     ap.add_argument("--list-services", action="store_true", help="print the verified service catalog (markdown) and exit")
+    ap.add_argument("--find", metavar="TERM", help="search the catalog (service keys, aliases, labels) and exit")
     ap.add_argument("--version", action="version", version=ENGINE_VERSION)
     a = ap.parse_args(argv)
     if a.list_services:
         print(catalog_markdown())
+        return 0
+    if a.find:
+        print(find_services(a.find))
         return 0
     if not a.topology:
         ap.error("topology path is required")

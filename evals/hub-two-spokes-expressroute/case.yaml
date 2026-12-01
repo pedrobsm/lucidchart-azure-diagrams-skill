@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: hub-two-spokes-expressroute
+expected_outcome: |
+  A review-ready hub-and-spoke diagram JSON: hub and two spokes as VNets with CIDR-labelled subnets, ExpressRoute to on-prem, peering edges, UDR to firewall, private endpoints to Cosmos DB and Key Vault, no overlaps.

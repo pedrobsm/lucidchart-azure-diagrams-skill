@@ -14,7 +14,7 @@ description: >-
 license: MIT
 metadata:
   author: lucidchart-azure-diagrams contributors
-  version: 1.0.0
+  version: 1.1.0
   last-updated: 2026-11-30
   requires: Lucid MCP server (tools lucid_create_diagram_from_specification, lucid_export_document_as_PNG), Python 3.8+
 ---
@@ -34,15 +34,19 @@ request / Terraform / Bicep ──► topology.json ──► scripts/layout_to_
 
 Paths below are relative to this skill's folder. Run scripts with `python` (or `python3`).
 
-## Step 0 - Preconditions (once per session)
+## Step 0 - Preconditions
 
 1. Confirm the Lucid MCP tools exist: `lucid_create_diagram_from_specification` and `lucid_export_document_as_PNG`.
    They are often deferred, so load them before use. If they are missing, stop and tell the user to connect the
    Lucid MCP server (see README).
-2. The create tool requires you to read `lucid://skills/diagram-specification` before calling it. Read it once
-   with the MCP resource tool. This skill already encodes the parts that matter (see `references/lucid-schema-notes.md`).
-3. Never guess Lucid class names. Services come from `references/service-catalog.md`. Every entry there has been
-   rendered live.
+2. Never guess Lucid class names. Look a service up with `python scripts/layout_to_lucid.py --find <term>`. That's a
+   one-line answer, so you don't need to read the 10 KB `references/service-catalog.md`. Every catalog entry has been
+   rendered live. Unknown names fail with "did you mean" suggestions.
+
+**Token budget.** Most of the cost of this workflow is payload: the JSON you pass to Lucid, Lucid's preflight report,
+and the PNGs. Load the reference files only when the case needs them. Iterate on `--check` output, which is free,
+rather than on renders. Create a document only once the lint is clean, and export one full-page PNG plus at most two
+zoomed crops per round.
 
 ## Step 1 - Build `topology.json`
 
@@ -51,8 +55,9 @@ Work out the containment first, then the flows. Schema: `references/topology-sch
 
 **From natural language:** list the subscriptions, resource groups, VNets and subnets (with CIDRs), then the
 resources and where each one lives, then the edges. Ask at most one clarifying question, and only if the containment
-is genuinely ambiguous. Otherwise assume, and mark assumed nodes with `"assumed": true` (they render with `(?)` and a
-legend note).
+is genuinely ambiguous. Otherwise assume, and mark anything assumed with `"assumed": true`. That works on nodes and
+containers, for example an invented subscription or RG name. Assumed items render with `(?)`, and the legend explains
+the mark.
 
 **From Terraform:**
 ```bash
@@ -102,6 +107,7 @@ python scripts/layout_to_lucid.py topology.json -o .tmp/diagram.lucid.json
 | Warning | Fix in `topology.json` |
 |---|---|
 | `edge X passes through node Y` | reorder children or tiers so the endpoints are adjacent; set `from_side`/`to_side`; or drop the edge |
+| `edge X crosses the title of C` | the line would strike through a container's name or CIDR. Move the endpoint so the path stays below the title band (for example, put that node in another tier), set sides, or fold the relation into node `details`. Telemetry edges are the usual cause |
 | `edges X and Y share a corridor` | move one endpoint to another tier, use different sides, or merge the edges |
 | `edge X runs along the border of C` | normally fixed automatically (`INFO auto-padding`). If it persists, set `align` on C or add `margin_top` |
 | `label could not find a clear spot` | shorten the label, or set `label_position` (0-1) |
@@ -112,7 +118,11 @@ border.
 
 ## Step 3 - Create in Lucid
 
-Call `lucid_create_diagram_from_specification` with:
+The create tool requires you to read `lucid://skills/diagram-specification` before your first call in a session
+(about 10 KB). Read it here, once, with the MCP resource tool. Don't read it earlier: dry runs and lint iterations never
+need it, and this skill already encodes what matters from it (`references/lucid-schema-notes.md`).
+
+Then call `lucid_create_diagram_from_specification` with:
 - `title`: the diagram title,
 - `product`: `"lucidchart"`,
 - `use_assisted_layout`: **`false`** (always; assisted layout would discard the computed geometry),
@@ -122,8 +132,11 @@ Call `lucid_create_diagram_from_specification` with:
 The create response includes Lucid's `input_preflight`. These findings are **expected noise** for this skill and can be
 ignored:
 - `text-fit` on service icons: icon labels deliberately render *below* the 64 px icon, and the engine reserves the space;
-- `shape-clearance` or `container-padding` between `legend__*` items, or between a container title (`*__title`) and its first child;
+- `container-padding` (Lucid wants 80 px; this skill uses 45 px sides and bottom plus a 60 px title band);
+- `shape-clearance` between a container title (`*__title`) and its first child;
 - `connector-geometry-preflight-skipped`: the engine already models elbow paths.
+
+The engine's `--check` lint covers more than Lucid's preflight does, and it is not truncated.
 
 Act on anything else, especially an `error`. Keep the returned `documentId`.
 
@@ -148,12 +161,12 @@ Act on anything else, especially an `error`. Keep the returned `documentId`.
 ## Quick reference
 
 - Node: `{"id", "service", "label", "sku", "details", "tier", "assumed", "note", "source", "accent"}`
-- Container: `{"id", "kind", "label", "cidr", "details", "nsg", "arrange", "columns", "tiers", "align", "stretch", "offset_top", "margin_top", "margin_left", "align_with", "children"}`
+- Container: `{"id", "kind", "label", "cidr", "details", "assumed", "nsg", "arrange", "columns", "tiers", "align", "stretch", "offset_top", "margin_top", "margin_left", "align_with", "children"}`
 - Edge: `{"from", "to", "type", "label", "protocol", "port", "from_side", "to_side", "label_position", "bidirectional"}`
 - Edge types: `data_flow` (solid black), `control_plane` (dashed grey: identity, telemetry, management), `peering`
   (thick blue, both arrows), `private_link` (dashed purple), `route` (dashed orange, UDR / forced tunnelling).
 - Security accents are automatic: a red frame for firewalls, amber for WAF, NSG and DDoS. Override with `"accent": "none"`.
-- `python scripts/layout_to_lucid.py --list-services` prints the verified catalog.
+- `python scripts/layout_to_lucid.py --find <term>` looks up one service. `--list-services` prints the whole verified catalog.
 
 ## Files
 

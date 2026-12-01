@@ -144,6 +144,53 @@ class GeometryTests(unittest.TestCase):
         self.assertNotIn("<br>", html)
 
 
+class LegendAndLintTests(unittest.TestCase):
+    def test_legend_is_lines_not_shapes(self):
+        doc = L.build(load("hub-spoke-landing-zone"))[0]
+        pg = doc["pages"][0]
+        legend_shapes = [s["id"] for s in pg["shapes"] if s["id"].startswith("legend__")]
+        self.assertEqual(sorted(legend_shapes), ["legend__frame", "legend__title"])
+        rows = [l for l in pg["lines"] if l["id"].startswith("legend__")]
+        self.assertGreaterEqual(len(rows), 5)
+        ys = sorted(l["endpoint1"]["position"]["y"] for l in rows)
+        self.assertTrue(all(b - a >= 44 for a, b in zip(ys, ys[1:])))  # labels keep 20px clearance
+
+    def test_assumed_container_marked(self):
+        t = minimal()
+        t["children"][0]["assumed"] = True
+        doc = L.build(t)[0]
+        vnet = [s for s in doc["pages"][0]["shapes"] if s["id"] == "vnet"][0]
+        self.assertIn("(?)", vnet["text"])
+        self.assertTrue(any("assumption" in (l.get("text") or [{}])[0].get("text", "") for l in doc["pages"][0]["lines"]))
+
+    def test_title_crossing_is_reported(self):
+        t = {"children": [{"id": "vnet", "kind": "vnet", "cidr": "10.0.0.0/16", "arrange": "row", "children": [
+            {"id": "s1", "kind": "subnet", "label": "snet-a", "cidr": "10.0.1.0/24", "children": [{"id": "app", "service": "app_service"}]},
+            {"id": "s2", "kind": "subnet", "label": "snet-b", "cidr": "10.0.2.0/24", "children": [{"id": "pe", "service": "private_endpoint"}]}]},
+            {"id": "law", "service": "log_analytics"}],
+            "edges": [{"from": "app", "to": "law", "type": "control_plane", "label": "logs", "from_side": "top", "to_side": "top"}]}
+        _d, errors, _w, _le, lwarn, _s = L.build(t)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("crosses the title" in w for w in lwarn), lwarn)
+
+    def test_align_with_never_overlaps(self):
+        t = {"arrange": "tiers", "children": [
+            {"id": "ext", "kind": "external", "align_with": "app", "children": [{"id": "u", "service": "users"}]},
+            {"id": "rg", "kind": "rg", "children": [{"id": "app", "service": "app_service"}, {"id": "db", "service": "sql_database"}]}],
+            "edges": [{"from": "u", "to": "app", "protocol": "HTTPS", "port": "443"}]}
+        for tiers in (None, (0, 0)):
+            tt = json.loads(json.dumps(t))
+            if tiers:
+                for c, tier in zip(tt["children"], tiers):
+                    c["tier"] = tier
+            _d, errors, _w, lerr, _lw, _s = L.build(tt)
+            self.assertEqual((errors, lerr), ([], []), tiers)
+
+    def test_find_services(self):
+        self.assertIn("front_door", L.find_services("front door"))
+        self.assertIn("closest", L.find_services("zzzz-not-a-service"))
+
+
 class TerraformTests(unittest.TestCase):
     def test_inventory_and_draft(self):
         inv = T.load(os.path.join(ROOT, "examples", "terraform-ai-landing-zone"))

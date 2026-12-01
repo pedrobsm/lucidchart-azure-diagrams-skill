@@ -49,6 +49,8 @@ and labels stacked on each other. This skill splits the job:
   containment comes from real references.
 - **A verified catalog of 92 Azure services:** every class name was read from the Lucid MCP shape library and rendered
   live (`docs/images/service-catalog.png`).
+- **Token-lean:** a legend that adds no preflight noise, `--find` catalog lookup, and the Lucid spec read only right before
+  the first create.
 - Python 3.8+ **standard library only**, with no `pip install` step.
 
 ---
@@ -165,6 +167,7 @@ Full schema: [`references/topology-schema.md`](references/topology-schema.md). P
 python scripts/layout_to_lucid.py topology.json -o .tmp/diagram.lucid.json   # build (compact JSON)
 python scripts/layout_to_lucid.py topology.json --check                      # validate + lint only
 python scripts/layout_to_lucid.py topology.json -o out.json --pretty --report .tmp/report.json
+python scripts/layout_to_lucid.py --find "front door"                        # look up a service key
 python scripts/layout_to_lucid.py --list-services                            # verified catalog (markdown)
 
 python scripts/tf_inventory.py ./infra                       # inventory JSON (resources, attributes, references)
@@ -178,7 +181,7 @@ Exit codes: `0` ok, `1` geometry errors, `2` topology errors, `3` I/O. Pass the 
 ```bash
 python -m unittest discover -s tests -v
 ```
-There are 18 stdlib tests. They cover the validation errors, geometry invariants (clearance, title band, padding),
+There are 23 stdlib tests. They cover the validation errors, geometry invariants (clearance, title band, padding),
 determinism, input immutability, the elbow path model, label markup, and the Terraform inventory and draft for the
 example.
 
@@ -221,6 +224,29 @@ references. The refined topology has 19 nodes, 8 containers and 12 edges.
 | 2 | the bus trunk ran 3 px from the ACA subnet border | border-hugging lint, then `snet_aca.right` auto-padding (the engine now fixes this by itself) |
 | 3 | none | final |
 
+### Skill evaluation (with vs without the skill)
+
+Three realistic prompts live in [`evals/`](evals/): a hub with two spokes and ExpressRoute, the Terraform AI landing
+zone, and a small Front Door web app. Each case runs as a dry run (it produces `diagram.lucid.json` without creating a
+Lucid document). The deterministic grader (`python evals/grade.py <iteration-dir>`) checks eight things per case:
+structural validity, no overlaps, nothing straddling a container edge, title bands kept clear, required CIDRs, required
+services and links, placement rules, and no connector crossing a container title (paths modelled with Lucid's measured
+elbow geometry).
+
+| configuration | pass rate | mean tokens | mean time |
+|---|---|---|---|
+| no skill | 92% | 166k | 634 s |
+| skill v1.0 (initial) | 88% | 94k | 274 s |
+| **skill v1.1 (current)** | **100%** | **86k** | **187 s** |
+
+Without the skill, agents built their own geometry checkers from scratch (11 to 48 tool calls, up to 18 minutes per
+diagram). The v1.1 changes came out of this evaluation:
+- a lint rule for connectors crossing container titles (v1.0 shipped that defect silently in 3 of 3 cases);
+- a legend made of line samples, which adds no Lucid preflight noise (about 40 fewer findings, roughly 8k tokens, per create);
+- `assumed` on containers;
+- `--find` catalog lookup, and the Lucid spec read deferred until right before the first create;
+- a fix for `align_with` stacking blocks when no tiers were given.
+
 ### Catalog smoke test
 
 All 92 catalog services were rendered in one document to confirm that every `className` resolves to an icon
@@ -243,6 +269,7 @@ references/service-catalog.md    generated catalog table
 examples/                        validated topologies (+ Terraform sample)
 docs/images/                     final renders exported from Lucidchart
 tests/test_layout.py             stdlib unit tests
+evals/                           eval prompts + deterministic grader (claude plugin eval layout)
 ```
 
 ## Limitations

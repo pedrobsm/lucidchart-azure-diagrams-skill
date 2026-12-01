@@ -69,13 +69,14 @@ them:
 | rule | why it's expected |
 |---|---|
 | `text-fit` on `namedShape` icons | labels intentionally render under the icon |
-| `shape-clearance` on `legend__*` items | legend rows are 34 px apart by design |
 | `shape-clearance` on `*__title` and its first child | container titles sit in the reserved 60 px band |
 | `container-padding` (wants 80 px) | this skill's spec uses 45 px sides and bottom, 60 px top, plus auto-padding where connectors need it |
 | `connector-geometry-preflight-skipped` | the engine models elbow paths itself (lint rules 5 and 6) |
 
-The findings list is truncated at 50, so legend noise can hide real findings. Run
-`python scripts/layout_to_lucid.py --check` for the engine's own complete lint.
+The findings list is truncated at 50. The legend is therefore built from **labelled line samples** rather than swatch
+and text shapes: Lucid does not run shape-clearance on lines, which removed about 40 findings (about 8k tokens) per create
+response and stopped real findings from being truncated away. Rows are 46 px apart, which keeps labels 20 px or more apart.
+Run `python scripts/layout_to_lucid.py --check` for the engine's own complete lint.
 
 ## Shape-library gaps
 

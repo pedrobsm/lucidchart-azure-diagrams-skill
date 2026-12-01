@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: terraform-ai-to-lucid
+expected_outcome: |
+  A diagram JSON derived from the Terraform: VNet 10.20.0.0/16 with snet-aca 10.20.0.0/23 and snet-private-endpoints 10.20.2.0/24, container app in the ACA subnet, six private endpoints linked to their PaaS targets, AI Foundry, AI Search, AI Services, no overlaps.
+context:
+  scaffold_script: place-files.sh

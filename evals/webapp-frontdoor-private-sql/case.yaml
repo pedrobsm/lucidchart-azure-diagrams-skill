@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: webapp-frontdoor-private-sql
+expected_outcome: |
+  A small, clean diagram JSON: Front Door outside the VNet, App Service and PE in labelled subnets, SQL and Key Vault outside the subnets, Log Analytics outside the VNet, labelled flows.

@@ -35,6 +35,7 @@ turns it into Lucid Standard Import JSON.
 | `label` | string | title shown in the container header |
 | `cidr` | string or list | VNet or subnet address space. Validated: each subnet must fit inside its VNet, siblings must not overlap, and the engine warns when VNets overlap |
 | `details` | string | extra header text, for example a region or "delegated: Microsoft.App" |
+| `assumed` | bool | appends `(?)` to the title (for example, an invented subscription or RG name) and adds the assumption row to the legend |
 | `nsg` | bool | subnet only: uses the "Subnet with NSG" icon |
 | `arrange` | `row`, `column`, `grid`, `tiers` | how the children are laid out. Defaults to `row`. Node-only containers with more than 4 nodes default to `grid` |
 | `columns` | int | column count for `grid` |
